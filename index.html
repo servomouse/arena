@@ -190,7 +190,11 @@
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const fpvCanvas = document.getElementById('fpv-canvas');
-    const fpvCtx = fpvCanvas.getContext('2d');
+    const fpvRenderer = new THREE.WebGLRenderer({ canvas: fpvCanvas, antialias: true });
+    fpvRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    fpvRenderer.setSize(fpvCanvas.width, fpvCanvas.height, false);
+    fpvRenderer.shadowMap.enabled = true;
+    fpvRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     // 2. Scene & Third-Person Camera
     const scene = new THREE.Scene();
@@ -303,22 +307,7 @@
 
       // Render FPV view into the small canvas (only when visible)
       if (showFpv) {
-        const w = fpvCanvas.width;
-        const h = fpvCanvas.height;
-        renderer.setViewport(0, 0, w, h);
-        renderer.setScissor(0, 0, w, h);
-        renderer.setScissorTest(true);
-        renderer.render(scene, primaryRobot.camera);
-        renderer.setScissorTest(false);
-
-        // Copy the bottom-left scissor region from WebGL canvas onto FPV 2D canvas
-        fpvCtx.clearRect(0, 0, w, h);
-        fpvCtx.drawImage(
-          renderer.domElement,
-          0, renderer.domElement.height - h * renderer.getPixelRatio(),
-          w * renderer.getPixelRatio(), h * renderer.getPixelRatio(),
-          0, 0, w, h
-        );
+        fpvRenderer.render(scene, primaryRobot.camera);
       }
     }
 
