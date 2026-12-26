@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Robot Training Arena</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      overflow: hidden;
+      background: #11161f;
+      font-family: system-ui, -apple-system, sans-serif;
+      color: #e6edf3;
+    }
+    #main-canvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* HUD Toggle Bar */
+    #hud-toggles {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      display: flex;
+      gap: 8px;
+      z-index: 20;
+    }
+    .toggle-btn {
+      background: rgba(17, 22, 31, 0.85);
+      color: #e6edf3;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 13px;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+      transition: background 0.15s, border-color 0.15s;
+    }
+    .toggle-btn:hover { background: #21262d; border-color: #58a6ff; }
+    .toggle-btn.active { border-color: #58a6ff; color: #58a6ff; }
+
+    /* Controls Panel */
+    #controls-panel {
+      position: fixed;
+      top: 56px;
+      left: 16px;
+      width: 280px;
+      background: rgba(17, 22, 31, 0.88);
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 14px;
+      font-size: 12px;
+      backdrop-filter: blur(8px);
+      z-index: 15;
+    }
+    #controls-panel h3 {
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #8b949e;
+      margin-bottom: 8px;
+      border-bottom: 1px solid #21262d;
+      padding-bottom: 4px;
+    }
+    .ctrl-group { margin-bottom: 12px; }
+    .ctrl-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 4px 0;
+    }
+    kbd {
+      display: inline-block;
+      background: #21262d;
+      border: 1px solid #30363d;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-family: ui-monospace, monospace;
+      font-size: 11px;
+      color: #79c0ff;
+    }
+
+    /* FPV Window */
+    #fpv-panel {
+      position: fixed;
+      bottom: 16px;
+      right: 16px;
+      background: rgba(17, 22, 31, 0.9);
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 8px;
+      backdrop-filter: blur(8px);
+      z-index: 15;
+    }
+    #fpv-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #8b949e;
+      margin-bottom: 6px;
+    }
+    #fpv-header .dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #3fb950;
+      margin-right: 6px;
+    }
+    #fpv-canvas {
+      display: block;
+      width: 320px;
+      height: 180px;
+      border-radius: 4px;
+      background: #000;
+      border: 1px solid #21262d;
+    }
+
+    .hidden { display: none !important; }
+  </style>
+
+  <!-- ES Module Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+        "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="main-canvas"></canvas>
+
+  <!-- Toggle Buttons -->
+  <div id="hud-toggles">
+    <button id="btn-toggle-controls" class="toggle-btn active" title="Shortcut: H">Hide Controls [H]</button>
+    <button id="btn-toggle-fpv" class="toggle-btn active" title="Shortcut: V">Hide FPV [V]</button>
+  </div>
+
+  <!-- Keybindings / Controls Panel -->
+  <aside id="controls-panel">
+    <div class="ctrl-group">
+      <h3>Local Translation (6 keys)</h3>
+      <div class="ctrl-row"><span>Forward / Back (Z)</span><span><kbd>W</kbd> / <kbd>S</kbd></span></div>
+      <div class="ctrl-row"><span>Left / Right (X)</span><span><kbd>A</kbd> / <kbd>D</kbd></span></div>
+      <div class="ctrl-row"><span>Up / Down (Y)</span><span><kbd>E</kbd> / <kbd>Q</kbd></span></div>
+    </div>
+    <div class="ctrl-group">
+      <h3>Local Rotation (6 keys)</h3>
+      <div class="ctrl-row"><span>Pitch Up / Down (X)</span><span><kbd>I</kbd> / <kbd>K</kbd></span></div>
+      <div class="ctrl-row"><span>Yaw Left / Right (Y)</span><span><kbd>J</kbd> / <kbd>L</kbd></span></div>
+      <div class="ctrl-row"><span>Roll Left / Right (Z)</span><span><kbd>U</kbd> / <kbd>O</kbd></span></div>
+    </div>
+    <div class="ctrl-group" style="margin-bottom:0;">
+      <h3>Environment</h3>
+      <div class="ctrl-row"><span>Orbit Camera</span><span>Mouse Drag / Wheel</span></div>
+      <div class="ctrl-row"><span>Reset Robot</span><span><kbd>R</kbd></span></div>
+    </div>
+  </aside>
+
+  <!-- FPV Camera Feed -->
+  <section id="fpv-panel">
+    <div id="fpv-header">
+      <span><span class="dot"></span>Robot #1 — FPV Camera</span>
+      <span>320×180</span>
+    </div>
+    <canvas id="fpv-canvas" width="320" height="180"></canvas>
+  </section>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import * as CANNON from 'cannon-es';
+    import { Arena } from './arena.js';
+    import { Robot } from './robot.js';
+
+    // 1. Renderers
+    const mainCanvas = document.getElementById('main-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas: mainCanvas, antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const fpvCanvas = document.getElementById('fpv-canvas');
+    const fpvCtx = fpvCanvas.getContext('2d');
+
+    // 2. Scene & Third-Person Camera
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x11161f);
+    scene.fog = new THREE.Fog(0x11161f, 35, 90);
+
+    const mainCamera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
+    mainCamera.position.set(14, 12, 18);
+
+    const orbitControls = new OrbitControls(mainCamera, mainCanvas);
+    orbitControls.enableDamping = true;
+    orbitControls.target.set(0, 1.5, 0);
+
+    // 3. Physics World (gravity = 0 for flying cube; change Y to -9.82 later)
+    const world = new CANNON.World({
+      gravity: new CANNON.Vec3(0, 0, 0)
+    });
+    world.broadphase = new CANNON.SAPBroadphase(world);
+    world.allowSleep = true;
+
+    // 4. Build Arena
+    const arena = new Arena(scene, world);
+
+    // 5. Instantiate Robots (array makes multi-robot scaling straightforward)
+    const robots = [];
+    const primaryRobot = new Robot(scene, world, {
+      id: 'robot-1',
+      color: 0x3b82f6,
+      position: new THREE.Vector3(0, 2.5, 8)
+    });
+    robots.push(primaryRobot);
+
+    // 6. Input Tracking
+    const keys = new Set();
+    const isTyping = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
+
+    window.addEventListener('keydown', (e) => {
+      if (isTyping(e.target)) return;
+      const k = e.key.toLowerCase();
+      keys.add(k);
+
+      if (k === 'h') toggleControls();
+      if (k === 'v') toggleFpv();
+      if (k === 'r') primaryRobot.reset(new THREE.Vector3(0, 2.5, 8));
+    });
+
+    window.addEventListener('keyup', (e) => {
+      keys.delete(e.key.toLowerCase());
+    });
+
+    // 7. Hideable UI Logic
+    const controlsPanel = document.getElementById('controls-panel');
+    const fpvPanel = document.getElementById('fpv-panel');
+    const btnControls = document.getElementById('btn-toggle-controls');
+    const btnFpv = document.getElementById('btn-toggle-fpv');
+
+    let showControls = true;
+    let showFpv = true;
+
+    function toggleControls() {
+      showControls = !showControls;
+      controlsPanel.classList.toggle('hidden', !showControls);
+      btnControls.classList.toggle('active', showControls);
+      btnControls.textContent = showControls ? 'Hide Controls [H]' : 'Show Controls [H]';
+    }
+
+    function toggleFpv() {
+      showFpv = !showFpv;
+      fpvPanel.classList.toggle('hidden', !showFpv);
+      btnFpv.classList.toggle('active', showFpv);
+      btnFpv.textContent = showFpv ? 'Hide FPV [V]' : 'Show FPV [V]';
+    }
+
+    btnControls.addEventListener('click', toggleControls);
+    btnFpv.addEventListener('click', toggleFpv);
+
+    // 8. Resize Handler
+    window.addEventListener('resize', () => {
+      mainCamera.aspect = window.innerWidth / window.innerHeight;
+      mainCamera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // 9. Simulation Loop
+    const clock = new THREE.Clock();
+    const fixedTimeStep = 1 / 60;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+
+      // Apply local-axis controls to the primary robot
+      primaryRobot.applyControlInput(keys);
+
+      // Step physics
+      world.step(fixedTimeStep, dt, 3);
+
+      // Sync meshes with physics bodies
+      arena.update();
+      for (const robot of robots) {
+        robot.update();
+      }
+
+      orbitControls.update();
+
+      // Render main 3rd-person view
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+      renderer.render(scene, mainCamera);
+
+      // Render FPV view into the small canvas (only when visible)
+      if (showFpv) {
+        const w = fpvCanvas.width;
+        const h = fpvCanvas.height;
+        renderer.setViewport(0, 0, w, h);
+        renderer.setScissor(0, 0, w, h);
+        renderer.setScissorTest(true);
+        renderer.render(scene, primaryRobot.camera);
+        renderer.setScissorTest(false);
+
+        // Copy the bottom-left scissor region from WebGL canvas onto FPV 2D canvas
+        fpvCtx.clearRect(0, 0, w, h);
+        fpvCtx.drawImage(
+          renderer.domElement,
+          0, renderer.domElement.height - h * renderer.getPixelRatio(),
+          w * renderer.getPixelRatio(), h * renderer.getPixelRatio(),
+          0, 0, w, h
+        );
+      }
+    }
+
+    animate();
+  </script>
+</body>
+</html>
